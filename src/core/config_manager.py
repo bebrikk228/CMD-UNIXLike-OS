@@ -46,10 +46,7 @@ class ConfigManager:
     def initialize(self):
         """Сборка параметров согласно логике приоритетов ТЗ."""
         args = self.parse_args()
-<<<<<<< HEAD
 
-=======
->>>>>>> c153ac0 (refactor(core,ui): enforce line length, function size, and complexity limits)
         self.vfs_path = args.vfs
         self.script_path = args.script
 
