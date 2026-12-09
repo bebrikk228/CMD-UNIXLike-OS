@@ -24,7 +24,10 @@ class ConfigManager:
         if not ini_path:
             return True
         if not os.path.exists(ini_path):
-            print(f"Config Error: Конфигурационный файл '{ini_path}' не найден.")
+            print(
+                f"Config Error: Конфигурационный файл '{ini_path}' "
+                "не найден."
+            )
             return False
 
         try:
@@ -33,23 +36,19 @@ class ConfigManager:
 
             if "Setting" in config:
                 sec = config["Setting"]
-                # По ТЗ: значения из файла имеют приоритет над аргументами CLI
                 self.vfs_path = sec.get("vfs_path", self.vfs_path)
                 self.script_path = sec.get("script_path", self.script_path)
             return True
-        except Exception as e:
-            print(f"Config Error: Ошибка чтения INI файла ({e}).")
+        except (configparser.Error, OSError) as err:
+            print(f"Config Error: Ошибка чтения INI файла ({err}).")
             return False
 
     def initialize(self):
         """Сборка параметров согласно логике приоритетов ТЗ."""
         args = self.parse_args()
-
-        # 1. Задаем базовые значения из командной строки
         self.vfs_path = args.vfs
         self.script_path = args.script
 
-        # 2. Если передан файл конфигурации, его значения переписывают аргументы
         if args.config:
             self.load_ini(args.config)
 
