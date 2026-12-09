@@ -1,6 +1,9 @@
 import os
 import shlex
 
+BYTES_PER_KB = 1024
+BYTES_PER_MB = 1024 * 1024
+
 
 class CommandInterpreter:
     """Парсер и исполнитель команд UNIX для VFS."""
@@ -13,6 +16,30 @@ class CommandInterpreter:
         """Раскрытие переменных окружения ОС."""
         return os.path.expandvars(text)
 
+    def _dispatch_command(
+        self, cmd_name: str, flags: list[str], args: list[str], raw_args: list[str]
+    ) -> tuple[str, bool, bool]:
+        """Выполнение распознанной команды."""
+        if cmd_name == "exit":
+            return "Goodbye!", True, False
+        if cmd_name == "clear":
+            return "", False, True
+        if cmd_name == "pwd":
+            return self.vfs.get_pwd(), False, False
+        if cmd_name == "echo":
+            return " ".join(raw_args), False, False
+
+        handlers = {
+            "ls": lambda: self._cmd_ls(flags, args),
+            "cd": lambda: self._cmd_cd(args),
+            "mv": lambda: self._cmd_mv(args),
+            "chown": lambda: self._cmd_chown(args),
+        }
+        handler = handlers.get(cmd_name)
+        if handler:
+            return handler(), False, False
+        return f"bash: {cmd_name}: command not found", False, False
+
     def execute(self, command_line: str) -> tuple[str, bool, bool]:
         """Парсинг командной строки, флагов и аргументов."""
         clean_line = self.expand_env_vars(command_line.strip())
@@ -21,44 +48,23 @@ class CommandInterpreter:
 
         try:
             parts = shlex.split(clean_line)
-        except ValueError as e:
-            return f"bash: parse error: {e}", False, False
+        except ValueError as err:
+            return f"bash: parse error: {err}", False, False
 
         if not parts:
             return "", False, False
 
         cmd_name = parts[0]
         remaining = parts[1:]
-
         flags = [a for a in remaining if a.startswith("-") and len(a) > 1]
         args = [a for a in remaining if not a.startswith("-") or a == "-"]
 
         if flags and cmd_name in {"cd", "pwd", "clear", "exit", "echo"}:
             flag_name = flags[0][1:]
-            return (
-                f"bash: {cmd_name}: invalid option -- '{flag_name}'",
-                False,
-                False,
-            )
+            msg = f"bash: {cmd_name}: invalid option -- '{flag_name}'"
+            return msg, False, False
 
-        if cmd_name == "exit":
-            return "Goodbye!", True, False
-        if cmd_name == "clear":
-            return "", False, True
-        if cmd_name == "ls":
-            return self._cmd_ls(flags, args), False, False
-        if cmd_name == "cd":
-            return self._cmd_cd(args), False, False
-        if cmd_name == "pwd":
-            return self.vfs.get_pwd(), False, False
-        if cmd_name == "echo":
-            return " ".join(remaining), False, False
-        if cmd_name == "mv":
-            return self._cmd_mv(args), False, False
-        if cmd_name == "chown":
-            return self._cmd_chown(args), False, False
-
-        return f"bash: {cmd_name}: command not found", False, False
+        return self._dispatch_command(cmd_name, flags, args, remaining)
 
     def _parse_ls_flags(
         self, flags_list: list[str]
@@ -71,13 +77,27 @@ class CommandInterpreter:
             for char in flag[1:]:
                 if char not in valid_flags:
                     return False, False, False, char
-                if char == "l":
-                    has_l = True
-                elif char == "a":
-                    has_a = True
-                elif char == "h":
-                    has_h = True
+                has_l = has_l or (char == "l")
+                has_a = has_a or (char == "a")
+                has_h = has_h or (char == "h")
         return has_l, has_a, has_h, None
+
+    def _collect_ls_items(self, target_node, has_a: bool) -> list[tuple]:
+        """Собирает элементы директории для вывода ls."""
+        items = []
+        if has_a:
+            dot_sz = self.vfs.calculate_node_size(target_node)
+            parent = target_node.parent or target_node
+            dotdot_sz = self.vfs.calculate_node_size(parent)
+            items.extend([
+                (".", True, "root", dot_sz),
+                ("..", True, "root", dotdot_sz),
+            ])
+
+        for name, node in target_node.children.items():
+            sz = self.vfs.calculate_node_size(node)
+            items.append((name, node.is_dir, node.owner, sz))
+        return items
 
     def _cmd_ls(self, flags: list[str], args: list[str]) -> str:
         """Реализация команды ls с поддержкой флагов и путей VFS."""
@@ -90,47 +110,35 @@ class CommandInterpreter:
 
         if not target_node:
             return (
-                f"ls: cannot access '{target_path}': No such file or directory"
+                f"ls: cannot access '{target_path}': "
+                "No such file or directory"
             )
         if not target_node.is_dir:
             return target_node.name
 
-        items = []
-        if has_a:
-            dot_sz = self.vfs.calculate_node_size(target_node)
-            p_node = (
-                target_node.parent if target_node.parent else target_node
-            )
-            dotdot_sz = self.vfs.calculate_node_size(p_node)
-            items.extend(
-                [(".", True, "root", dot_sz), ("..", True, "root", dotdot_sz)]
-            )
-
-        for name, node in target_node.children.items():
-            sz = self.vfs.calculate_node_size(node)
-            items.append((name, node.is_dir, node.owner, sz))
-
+        items = self._collect_ls_items(target_node, has_a)
         if not items:
             return ""
         if has_l:
             return self._format_ls_long(items, has_h)
-        return "  ".join([item[0] for item in items])
+        return "  ".join(item[0] for item in items)
+
+    def _format_size(self, raw_size: int, has_h: bool) -> str:
+        """Форматирует размер файла в человекочитаемый или байтовый вид."""
+        if not has_h:
+            return str(raw_size)
+        if raw_size >= BYTES_PER_MB:
+            return f"{raw_size / BYTES_PER_MB:.1f}M"
+        if raw_size >= BYTES_PER_KB:
+            return f"{raw_size / BYTES_PER_KB:.1f}K"
+        return f"{raw_size}B"
 
     def _format_ls_long(self, items: list[tuple], has_h: bool) -> str:
         """Форматирует вывод ls -l."""
         lines = []
         for name, is_dir, owner, raw_size in items:
             pfx = "drwxr-xr-x" if is_dir else "-rw-r--r--"
-            if has_h:
-                if raw_size >= 1048576:
-                    sz = f"{raw_size / 1048576:.1f}M"
-                elif raw_size >= 1024:
-                    sz = f"{raw_size / 1024:.1f}K"
-                else:
-                    sz = f"{raw_size}B"
-            else:
-                sz = str(raw_size)
-
+            sz = self._format_size(raw_size, has_h)
             lines.append(f"{pfx}  {owner}  {sz}  {name}")
         return "\n".join(lines)
 
@@ -165,7 +173,6 @@ class CommandInterpreter:
             return "mv: cannot move root directory"
 
         dest_node = self.vfs.resolve_path(dest_path)
-
         if src_node.parent:
             src_node.parent.children.pop(src_node.name, None)
 
@@ -192,4 +199,7 @@ class CommandInterpreter:
 
         old_owner = target_node.owner
         target_node.owner = new_owner
-        return f"Changed owner of '{target_path}': {old_owner} -> {new_owner}"
+        return (
+            f"Changed owner of '{target_path}': "
+            f"{old_owner} -> {new_owner}"
+        )
