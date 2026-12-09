@@ -72,7 +72,9 @@ QPushButton#WinBtn, QPushButton#ScrollHandle, QPushButton#RunBtn {
     border-left: 1.5px solid #fff; border-top: 1.5px solid #fff;
     border-right: 1.5px solid #808080; border-bottom: 1.5px solid #808080;
 }
-QPushButton#WinBtn:pressed, QPushButton#ScrollHandle:pressed, QPushButton#RunBtn:pressed {
+QPushButton#WinBtn:pressed,
+QPushButton#ScrollHandle:pressed,
+QPushButton#RunBtn:pressed {
     border-left: 1.5px solid #808080; border-top: 1.5px solid #808080;
     border-right: 1.5px solid #fff; border-bottom: 1.5px solid #fff;
 }
@@ -81,11 +83,18 @@ QTextEdit, QLineEdit, QLabel#PromptLabel {
     border-left: 2px solid #808080; border-top: 2px solid #808080;
     border-right: 2px solid #fff; border-bottom: 2px solid #fff;
 }
-QTextEdit { background-color: #000; color: #fff; font-family: "Courier New", monospace; }
-QLineEdit { background-color: #fff; color: #000; font-family: "Courier New", monospace; }
+QTextEdit {
+    background-color: #000; color: #fff;
+    font-family: "Courier New", monospace;
+}
+QLineEdit {
+    background-color: #fff; color: #000;
+    font-family: "Courier New", monospace;
+}
 QLabel#PromptLabel {
-    color: #000000; font-family: "Courier New", monospace; font-weight: bold;
-    font-size: 12px; padding-left: 4px; padding-right: 4px; background-color: #c0c0c0;
+    color: #000000; font-family: "Courier New", monospace;
+    font-weight: bold; font-size: 12px;
+    padding-left: 4px; padding-right: 4px; background-color: #c0c0c0;
 }
 
 QWidget#ScrollTrack {
@@ -143,6 +152,27 @@ class TerminalWindow(QMainWindow):
         self.output_area.append("Microsoft Windows 95\nSystem Ready.\n")
         self.update_prompt_label()
 
+    def _make_scroll_arrow_btn(self, icon_name: str) -> QPushButton:
+        """Создание кнопки со стрелкой для ретро-скроллбара."""
+        btn = QPushButton()
+        btn.setObjectName("WinBtn")
+        btn.setFixedSize(16, 16)
+        btn.setIconSize(QSize(16, 16))
+        btn.setAutoRepeat(True)
+        btn.setAutoRepeatDelay(300)
+        btn.setAutoRepeatInterval(40)
+        btn.setIcon(self.draw_icon(icon_name))
+        return btn
+
+    def _bind_scrollbar_events(self, btn_up: QPushButton, btn_down: QPushButton):
+        """Привязка событий скроллбара к текстовому полю."""
+        src_sb = self.output_area.verticalScrollBar()
+        src_sb.rangeChanged.connect(self._sync_scrollbar_geometry)
+        src_sb.valueChanged.connect(self._sync_scrollbar_position)
+
+        btn_up.clicked.connect(lambda: src_sb.setValue(src_sb.value() - 15))
+        btn_down.clicked.connect(lambda: src_sb.setValue(src_sb.value() + 15))
+
     def create_custom_win95_scrollbar(self, layout: QHBoxLayout):
         """Создание ретро-скроллбара с поддержкой удержания кнопок."""
         self.track = QWidget()
@@ -153,21 +183,9 @@ class TerminalWindow(QMainWindow):
         track_layout.setContentsMargins(0, 0, 0, 0)
         track_layout.setSpacing(0)
 
-        def setup_scroll_button(btn: QPushButton):
-            btn.setObjectName("WinBtn")
-            btn.setFixedSize(16, 16)
-            btn.setIconSize(QSize(16, 16))
-            btn.setAutoRepeat(True)
-            btn.setAutoRepeatDelay(300)
-            btn.setAutoRepeatInterval(40)
-
-        btn_up = QPushButton()
-        setup_scroll_button(btn_up)
-        btn_up.setIcon(self.draw_icon("arrow_up"))
-        track_layout.addWidget(
-            btn_up,
-            alignment=Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter,
-        )
+        btn_up = self._make_scroll_arrow_btn("arrow_up")
+        top_align = Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter
+        track_layout.addWidget(btn_up, alignment=top_align)
 
         self.slider_zone = QWidget()
         self.slider_zone.setSizePolicy(
@@ -179,28 +197,14 @@ class TerminalWindow(QMainWindow):
         self.slider_layout.setSpacing(0)
 
         self.handle = Win95ScrollHandle(self, self.slider_zone)
-        self.slider_layout.addWidget(
-            self.handle,
-            alignment=Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter,
-        )
-
+        self.slider_layout.addWidget(self.handle, alignment=top_align)
         track_layout.addWidget(self.slider_zone)
 
-        btn_down = QPushButton()
-        setup_scroll_button(btn_down)
-        btn_down.setIcon(self.draw_icon("arrow_down"))
-        track_layout.addWidget(
-            btn_down,
-            alignment=Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter,
-        )
+        btn_down = self._make_scroll_arrow_btn("arrow_down")
+        bot_align = Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter
+        track_layout.addWidget(btn_down, alignment=bot_align)
 
-        src_sb = self.output_area.verticalScrollBar()
-        src_sb.rangeChanged.connect(self._sync_scrollbar_geometry)
-        src_sb.valueChanged.connect(self._sync_scrollbar_position)
-
-        btn_up.clicked.connect(lambda: src_sb.setValue(src_sb.value() - 15))
-        btn_down.clicked.connect(lambda: src_sb.setValue(src_sb.value() + 15))
-
+        self._bind_scrollbar_events(btn_up, btn_down)
         self.track.setVisible(False)
         layout.addWidget(self.track)
 
@@ -254,8 +258,12 @@ class TerminalWindow(QMainWindow):
         btn_layout.setContentsMargins(0, 0, 0, 0)
         btn_layout.setSpacing(2)
 
-        btn_layout.addWidget(self.make_btn(self.draw_icon("min"), self.showMinimized))
-        btn_layout.addWidget(self.make_btn(self.draw_icon("max"), self.toggle_maximize))
+        btn_layout.addWidget(
+            self.make_btn(self.draw_icon("min"), self.showMinimized)
+        )
+        btn_layout.addWidget(
+            self.make_btn(self.draw_icon("max"), self.toggle_maximize)
+        )
         btn_layout.addWidget(self.make_btn(self.draw_icon("close"), self.close))
 
         layout.addWidget(btn_container, alignment=Qt.AlignmentFlag.AlignRight)
@@ -336,13 +344,19 @@ class TerminalWindow(QMainWindow):
         """Форматирование пути для Этапа 2 (безопасно без VFS)."""
         if hasattr(self.interpreter, "vfs") and self.interpreter.vfs:
             pwd = self.interpreter.vfs.get_pwd()
-            return pwd.replace("/home", "~", 1) if pwd.startswith("/home") else pwd
+            return (
+                pwd.replace("/home", "~", 1)
+                if pwd.startswith("/home")
+                else pwd
+            )
         return "~"
 
     def update_prompt_label(self):
         """Обновление текста приглашения."""
         display_path = self._get_formatted_pwd()
-        self.prompt_label.setText(f"{self.username}@{self.hostname}:{display_path}")
+        self.prompt_label.setText(
+            f"{self.username}@{self.hostname}:{display_path}"
+        )
 
     def run_startup_script(self, config_manager):
         """Исполнение стартового скрипта с отображением ввода и вывода."""
