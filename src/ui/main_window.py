@@ -164,7 +164,7 @@ class TerminalWindow(QMainWindow):
         btn.setIcon(self.draw_icon(icon_name))
         return btn
 
-    def _bind_scrollbar_events(self, btn_up: QPushButton, btn_down: QPushButton):
+    def _bind_scrollbar_events(self,btn_up:QPushButton,btn_down:QPushButton):
         """Привязка событий скроллбара к текстовому полю."""
         src_sb = self.output_area.verticalScrollBar()
         src_sb.rangeChanged.connect(self._sync_scrollbar_geometry)
@@ -378,4 +378,52 @@ class TerminalWindow(QMainWindow):
                 continue
 
             pwd = self._get_formatted_pwd()
-            log_prompt = f"{self.username
+            log_prompt = f"{self.username}@{self.hostname}:{pwd}$ "
+            self.output_area.append(f"{log_prompt}{raw_line}")
+
+            res, should_exit, should_clear = self.interpreter.execute(raw_line)
+            if should_clear:
+                self.output_area.clear()
+            elif res:
+                self.output_area.append(res)
+
+            if should_exit:
+                self.close()
+                break
+            self.update_prompt_label()
+
+    def toggle_maximize(self):
+        """Переключение полноэкранного режима."""
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+
+    def start_drag(self, event):
+        """Перемещение окна."""
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.windowHandle().startSystemMove()
+            event.accept()
+
+    def handle_input(self):
+        """Обработка ввода пользователя."""
+        text = self.input_field.text().strip()
+        if not text:
+            return
+
+        pwd = self._get_formatted_pwd()
+        log_prompt = f"{self.username}@{self.hostname}:{pwd}$ "
+        self.output_area.append(f"{log_prompt}{text}")
+
+        response, should_exit, should_clear = self.interpreter.execute(text)
+
+        if should_clear:
+            self.output_area.clear()
+        elif response:
+            self.output_area.append(response)
+
+        self.input_field.clear()
+        self.update_prompt_label()
+
+        if should_exit:
+            self.close()
