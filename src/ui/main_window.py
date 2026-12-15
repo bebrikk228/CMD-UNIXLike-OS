@@ -167,7 +167,7 @@ class TerminalWindow(QMainWindow):
         btn.setIcon(self.draw_icon(icon_name))
         return btn
 
-    def _bind_scrollbar_events(self, btn_up: QPushButton, btn_down: QPushButton):
+    def _bind_scrollbar_events(self,btn_up:QPushButton,btn_down:QPushButton):
         """Привязка событий скроллбара к текстовому полю."""
         src_sb = self.output_area.verticalScrollBar()
         src_sb.rangeChanged.connect(self._sync_scrollbar_geometry)
