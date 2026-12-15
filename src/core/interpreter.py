@@ -3,6 +3,7 @@ import shlex
 
 BYTES_PER_KB = 1024
 BYTES_PER_MB = 1024 * 1024
+NO_FLAG_COMMANDS = {"cd", "pwd", "clear", "exit", "echo"}
 
 
 class CommandInterpreter:
@@ -16,8 +17,34 @@ class CommandInterpreter:
         """Раскрытие переменных окружения ОС."""
         return os.path.expandvars(text)
 
+    def _tokenize_line(self, command_line: str) -> tuple[list[str], str]:
+        """Раскрывает переменные и разбивает строку на токены."""
+        clean_line = self.expand_env_vars(command_line.strip())
+        if not clean_line or clean_line.startswith("#"):
+            return [], ""
+        try:
+            return shlex.split(clean_line), ""
+        except ValueError as err:
+            return [], f"bash: parse error: {err}"
+
+    def _split_flags_and_args(
+        self, tokens: list[str]
+    ) -> tuple[list[str], list[str]]:
+        """Разделяет аргументы команды на флаги и позиционные параметры."""
+        flags = [
+            item for item in tokens if item.startswith("-") and len(item) > 1
+        ]
+        args = [
+            item for item in tokens if not item.startswith("-") or item == "-"
+        ]
+        return flags, args
+
     def _dispatch_command(
-        self, cmd_name: str, flags: list[str], args: list[str], raw_args: list[str]
+        self,
+        cmd_name: str,
+        flags: list[str],
+        args: list[str],
+        raw_args: list[str],
     ) -> tuple[str, bool, bool]:
         """Выполнение распознанной команды."""
         if cmd_name == "exit":
@@ -40,24 +67,17 @@ class CommandInterpreter:
 
     def execute(self, command_line: str) -> tuple[str, bool, bool]:
         """Парсинг командной строки, флагов и аргументов."""
-        clean_line = self.expand_env_vars(command_line.strip())
-        if not clean_line or clean_line.startswith("#"):
-            return "", False, False
-
-        try:
-            parts = shlex.split(clean_line)
-        except ValueError as err:
-            return f"bash: parse error: {err}", False, False
-
+        parts, parse_err = self._tokenize_line(command_line)
+        if parse_err:
+            return parse_err, False, False
         if not parts:
             return "", False, False
 
         cmd_name = parts[0]
         remaining = parts[1:]
-        flags = [a for a in remaining if a.startswith("-") and len(a) > 1]
-        args = [a for a in remaining if not a.startswith("-") or a == "-"]
+        flags, args = self._split_flags_and_args(remaining)
 
-        if flags and cmd_name in {"cd", "pwd", "clear", "exit", "echo"}:
+        if flags and cmd_name in NO_FLAG_COMMANDS:
             flag_name = flags[0][1:]
             msg = f"bash: {cmd_name}: invalid option -- '{flag_name}'"
             return msg, False, False
